@@ -100,3 +100,20 @@ class RoleAssignment(BaseModel):
     def __str__(self):
         scope = self.branch.code if self.branch_id else "ALL"
         return f"{self.user} - {self.role} @ {scope}"
+
+
+class RefreshToken(TimeStampedModel):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="refresh_tokens"
+    )
+    # One login = one family. Rotation keeps the family; reuse revokes it.
+    family = models.UUIDField(db_index=True)
+    token_hash = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)  # set when rotated
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    user_agent = models.CharField(max_length=255, blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+
+    def __str__(self):
+        return f"{self.user} ({self.family})"

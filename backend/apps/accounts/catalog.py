@@ -28,6 +28,7 @@ PERMISSIONS = {
     "waste.approve": "Approve waste and stock adjustments",
     "stock.count": "Run stock counts",
     "supplier.manage": "Manage suppliers and purchase orders",
+    "purchase.draft": "Draft purchase orders",
     # intelligence and oversight
     "analytics.view": "View analytics dashboards",
     "audit.view": "View the audit log",
