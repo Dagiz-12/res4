@@ -85,3 +85,7 @@ def accessible_branches(user):
     if user.organization_id is None:
         return Branch.objects.none()
     return _branches_from(user, _active_assignments(user))
+
+
+def branch_ids_for(user, codename):
+    return set(branches_for(user, codename).values_list("id", flat=True))

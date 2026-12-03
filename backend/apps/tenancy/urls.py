@@ -1,8 +1,9 @@
-from rest_framework.routers import DefaultRouter
+
+from rest_framework.routers import SimpleRouter
 
 from .views import BranchViewSet
 
-router = DefaultRouter()
+router = SimpleRouter()
 router.register("branches", BranchViewSet, basename="branch")
 
 urlpatterns = router.urls

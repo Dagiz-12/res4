@@ -37,7 +37,13 @@ def requires(codename, *, org_wide=False):
         def has_object_permission(self, request, view, obj):
             if org_wide:
                 return can(request.user, codename)
-            return can(request.user, codename, _branch_of(obj))
+            branch = _branch_of(obj)
+            if branch is None:
+                # Organization-level object (e.g. an ingredient). There is no branch
+                # to check, and the view's queryset already limits it to the user's
+                # organization.
+                return holds_anywhere(request.user, codename)
+            return can(request.user, codename, branch)
 
     _Requires.__name__ = f"Requires_{codename.replace('.', '_')}"
     return _Requires

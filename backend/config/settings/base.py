@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "apps.tenancy",
     "apps.accounts",
     "rest_framework",
+    "apps.inventory",
 ]
 
 MIDDLEWARE = [

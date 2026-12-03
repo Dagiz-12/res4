@@ -29,6 +29,8 @@ PERMISSIONS = {
     "stock.count": "Run stock counts",
     "supplier.manage": "Manage suppliers and purchase orders",
     "purchase.draft": "Draft purchase orders",
+    "ingredient.manage": "Create and edit ingredient definitions",
+    "stock.view": "View stock levels and the stock ledger",
     # intelligence and oversight
     "analytics.view": "View analytics dashboards",
     "audit.view": "View the audit log",
