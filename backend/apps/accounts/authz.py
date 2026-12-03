@@ -44,21 +44,44 @@ def can(user, codename, branch=None):
     return assignments.exists()
 
 
+def holds_anywhere(user, codename):
+    """Coarse gate: does the user hold this permission at ANY scope?"""
+    if not _usable(user):
+        return False
+    if user.is_superuser:
+        return True
+    if user.organization_id is None:
+        return False
+    return _active_assignments(user).filter(role__permissions__codename=codename).exists()
+
+
+def _branches_from(user, assignments):
+    organization_branches = Branch.objects.filter(
+        organization_id=user.organization_id)
+    if assignments.filter(branch__isnull=True).exists():
+        return organization_branches
+    return organization_branches.filter(
+        id__in=assignments.filter(branch__isnull=False).values("branch_id")
+    )
+
+
 def branches_for(user, codename):
-    """The branches where this user holds `codename`, as a queryset."""
+    """Branches where the user holds `codename`."""
     if not _usable(user):
         return Branch.objects.none()
     if user.is_superuser:
         return Branch.objects.all()
     if user.organization_id is None:
         return Branch.objects.none()
+    return _branches_from(user, _active_assignments(user).filter(role__permissions__codename=codename))
 
-    organization_branches = Branch.objects.filter(
-        organization_id=user.organization_id)
-    assignments = _active_assignments(user).filter(
-        role__permissions__codename=codename)
-    if assignments.filter(branch__isnull=True).exists():
-        return organization_branches
-    return organization_branches.filter(
-        id__in=assignments.filter(branch__isnull=False).values("branch_id")
-    )
+
+def accessible_branches(user):
+    """Branches where the user holds ANY active role. Used for branch pickers."""
+    if not _usable(user):
+        return Branch.objects.none()
+    if user.is_superuser:
+        return Branch.objects.all()
+    if user.organization_id is None:
+        return Branch.objects.none()
+    return _branches_from(user, _active_assignments(user))

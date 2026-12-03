@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "apps.core",
     "apps.tenancy",
     "apps.accounts",
+    "rest_framework",
 ]
 
 MIDDLEWARE = [
@@ -132,3 +133,31 @@ PASSWORD_HASHERS = [
 
 AUTH_ACCESS_TOKEN_LIFETIME = timedelta(minutes=15)
 AUTH_REFRESH_TOKEN_LIFETIME = timedelta(days=7)
+
+
+AUTH_REFRESH_COOKIE_NAME = "refresh_token"
+AUTH_REFRESH_COOKIE_PATH = "/api/v1/auth/"
+AUTH_COOKIE_SECURE = False  # prod.py will set True: cookies only over HTTPS
+
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "apps.accounts.authentication.BearerAuthentication",
+    ],
+    # Deny by default: an endpoint must opt out explicitly to be public.
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.AnonRateThrottle",
+        "rest_framework.throttling.UserRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "60/min",
+        "user": "300/min",
+        "login_ip": "20/min",
+        "login_user": "5/min",
+        "refresh": "30/min",
+    },
+    # Number of reverse proxies in front of Django. With None, DRF trusts the
+    # whole X-Forwarded-For header, so an attacker can send a random value on
+    # every request and dodge IP throttling. We will set 1 behind Nginx.
+    "NUM_PROXIES": 0,
+}
