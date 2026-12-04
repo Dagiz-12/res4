@@ -21,7 +21,7 @@ DEFAULT_ROLES = {
             "cost.view", "order.create", "void.approve", "stock.receive",
             "waste.approve", "stock.count", "supplier.manage", "analytics.view",
             "audit.view", "timesheet.approve", "payroll.manage", "payroll.view",
-            "payslip.view_own", "stock.view", "ingredient.manage", "recipe.view"
+            "payslip.view_own", "stock.view", "ingredient.manage", "recipe.view", "order.view"
         ],
     },
     "Branch Manager": {
@@ -31,20 +31,20 @@ DEFAULT_ROLES = {
             "payment.take", "void.approve", "stock.receive", "waste.record",
             "waste.approve", "stock.count", "supplier.manage", "analytics.view",
             "audit.view", "timesheet.approve", "payslip.view_own", "stock.view",
-            "recipe.view"
+            "recipe.view", "order.view"
         ],
     },
     "Waiter": {
         "description": "Takes and serves orders.",
-        "permissions": ["order.create", "void.request", "waste.record", "payslip.view_own"],
+        "permissions": ["order.create", "void.request", "waste.record", "payslip.view_own", "order.view"],
     },
     "Chef": {
         "description": "Works the kitchen display. Cannot change recipes.",
-        "permissions": ["kitchen.update", "waste.record", "payslip.view_own", "stock.view", "recipe.view"],
+        "permissions": ["kitchen.update", "waste.record", "payslip.view_own", "stock.view", "order.view", "recipe.view"],
     },
     "Cashier": {
         "description": "Takes payments and runs the cash drawer.",
-        "permissions": ["order.create", "payment.take", "void.request", "payslip.view_own"],
+        "permissions": ["order.create", "payment.take", "void.request", "payslip.view_own", "order.view"],
     },
     "Storekeeper": {
         "description": "Receives deliveries, counts stock, drafts purchase orders.",
@@ -55,6 +55,6 @@ DEFAULT_ROLES = {
     },
     "Auditor": {
         "description": "Read-only oversight.",
-        "permissions": ["cost.view", "analytics.view", "audit.view", "payroll.view", "stock.view", "recipe.view"],
+        "permissions": ["cost.view", "analytics.view", "audit.view", "payroll.view", "stock.view", "recipe.view", "order.view"],
     },
 }
