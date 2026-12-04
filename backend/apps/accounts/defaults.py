@@ -21,7 +21,7 @@ DEFAULT_ROLES = {
             "cost.view", "order.create", "void.approve", "stock.receive",
             "waste.approve", "stock.count", "supplier.manage", "analytics.view",
             "audit.view", "timesheet.approve", "payroll.manage", "payroll.view",
-            "payslip.view_own", "stock.view", "ingredient.manage"
+            "payslip.view_own", "stock.view", "ingredient.manage", "recipe.view"
         ],
     },
     "Branch Manager": {
@@ -31,6 +31,7 @@ DEFAULT_ROLES = {
             "payment.take", "void.approve", "stock.receive", "waste.record",
             "waste.approve", "stock.count", "supplier.manage", "analytics.view",
             "audit.view", "timesheet.approve", "payslip.view_own", "stock.view",
+            "recipe.view"
         ],
     },
     "Waiter": {
@@ -39,7 +40,7 @@ DEFAULT_ROLES = {
     },
     "Chef": {
         "description": "Works the kitchen display. Cannot change recipes.",
-        "permissions": ["kitchen.update", "waste.record", "payslip.view_own", "stock.view"],
+        "permissions": ["kitchen.update", "waste.record", "payslip.view_own", "stock.view", "recipe.view"],
     },
     "Cashier": {
         "description": "Takes payments and runs the cash drawer.",
@@ -54,6 +55,6 @@ DEFAULT_ROLES = {
     },
     "Auditor": {
         "description": "Read-only oversight.",
-        "permissions": ["cost.view", "analytics.view", "audit.view", "payroll.view", "stock.view"],
+        "permissions": ["cost.view", "analytics.view", "audit.view", "payroll.view", "stock.view", "recipe.view"],
     },
 }

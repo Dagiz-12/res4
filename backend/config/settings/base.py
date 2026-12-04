@@ -46,6 +46,8 @@ INSTALLED_APPS = [
     "apps.accounts",
     "rest_framework",
     "apps.inventory",
+    "apps.catalog",
+    "apps.recipes",
 ]
 
 MIDDLEWARE = [

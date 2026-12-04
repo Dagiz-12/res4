@@ -16,6 +16,7 @@ PERMISSIONS = {
     "menu.edit": "Edit menu and prices",
     "recipe.edit": "Edit recipes",
     "cost.view": "View costs and profit",
+    "recipe.view": "View recipes",
     # orders and kitchen
     "order.create": "Create and edit orders",
     "kitchen.update": "Update kitchen tickets",

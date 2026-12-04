@@ -12,6 +12,10 @@ class Organization(BaseModel):
     default_tax_rate = models.DecimalField(
         max_digits=5, decimal_places=4, default=Decimal("0.1500")
     )
+    prices_include_tax = models.BooleanField(
+        default=True,
+        help_text="True if menu prices already include tax (the tax is inside the price).",
+    )
     is_active = models.BooleanField(default=True)
 
     def __str__(self):
