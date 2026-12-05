@@ -6,8 +6,9 @@ from apps.accounts.authz import branch_ids_for, branches_for
 from apps.core.money import quantize_money
 from apps.tenancy.models import Branch
 
-from .models import BranchStock, Ingredient, StockMovement
+from .models import BranchStock, Ingredient, StockMovement, StockCount, StockCountLine
 from .units import UNITS
+from apps.core.money import quantize_money, quantize_qty
 
 
 class CostHidingMixin:
@@ -138,4 +139,99 @@ class ReceiveStockSerializer(serializers.Serializer):
         self.fields["branch"].queryset = branches_for(user, "stock.receive")
         self.fields["ingredient"].queryset = Ingredient.objects.filter(
             organization_id=user.organization_id, is_active=True
+        )
+
+
+def _reviewer_branch_ids(serializer):
+    context = serializer.context
+    if "count_reviewer_branch_ids" not in context:
+        context["count_reviewer_branch_ids"] = branch_ids_for(
+            context["request"].user, "waste.approve"
+        )
+    return context["count_reviewer_branch_ids"]
+
+
+class StockCountLineSerializer(serializers.ModelSerializer):
+    ingredient = serializers.SlugRelatedField(
+        slug_field="public_id", read_only=True)
+    ingredient_name = serializers.CharField(
+        source="ingredient.name", read_only=True)
+    base_unit = serializers.CharField(
+        source="ingredient.base_unit", read_only=True)
+    counted_by = serializers.SlugRelatedField(
+        slug_field="username", read_only=True)
+    variance = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StockCountLine
+        fields = [
+            "ingredient", "ingredient_name", "base_unit", "counted_quantity",
+            "expected_quantity", "variance", "times_counted", "counted_by", "counted_at",
+        ]
+
+    def get_variance(self, obj):
+        return str(quantize_qty(obj.variance))
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # Blind count: counters never see what the system expected.
+        if instance.count.branch_id not in _reviewer_branch_ids(self):
+            data.pop("expected_quantity", None)
+            data.pop("variance", None)
+        return data
+
+
+class StockCountSerializer(serializers.ModelSerializer):
+    branch = serializers.SlugRelatedField(
+        slug_field="public_id", read_only=True)
+    started_by = serializers.SlugRelatedField(
+        slug_field="username", read_only=True)
+    posted_by = serializers.SlugRelatedField(
+        slug_field="username", read_only=True)
+    lines_counted = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StockCount
+        fields = [
+            "public_id", "branch", "status", "notes", "started_by", "created_at",
+            "posted_by", "posted_at", "lines_counted",
+        ]
+
+    def get_lines_counted(self, obj):
+        annotated = getattr(obj, "lines_counted", None)
+        return obj.lines.count() if annotated is None else annotated
+
+
+class StockCountDetailSerializer(StockCountSerializer):
+    lines = StockCountLineSerializer(many=True, read_only=True)
+
+    class Meta(StockCountSerializer.Meta):
+        fields = StockCountSerializer.Meta.fields + ["lines"]
+
+
+class StartCountSerializer(serializers.Serializer):
+    branch = serializers.SlugRelatedField(
+        slug_field="public_id", queryset=Branch.objects.none())
+    notes = serializers.CharField(
+        max_length=255, required=False, allow_blank=True, default="")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["branch"].queryset = branches_for(
+            self.context["request"].user, "stock.count"
+        )
+
+
+class CountLineInputSerializer(serializers.Serializer):
+    ingredient = serializers.SlugRelatedField(
+        slug_field="public_id", queryset=Ingredient.objects.none()
+    )
+    quantity = serializers.DecimalField(
+        max_digits=18, decimal_places=6, min_value=Decimal("0"))
+    unit = serializers.ChoiceField(choices=list(UNITS), required=False)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["ingredient"].queryset = Ingredient.objects.filter(
+            organization_id=self.context["request"].user.organization_id, is_active=True
         )

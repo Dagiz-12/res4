@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import BranchStock, Ingredient, StockMovement
+from .models import BranchStock, Ingredient, StockMovement, StockCount, StockCountLine
 
 
 class ReadOnlyAdmin(admin.ModelAdmin):
@@ -37,3 +37,23 @@ class StockMovementAdmin(ReadOnlyAdmin):
                     "movement_type", "quantity_delta", "balance_after")
     list_filter = ("branch", "movement_type")
     date_hierarchy = "created_at"
+
+
+class StockCountLineInline(admin.TabularInline):
+    model = StockCountLine
+    extra = 0
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(StockCount)
+class StockCountAdmin(ReadOnlyAdmin):
+    list_display = ("created_at", "branch", "status",
+                    "started_by", "posted_by", "posted_at")
+    list_filter = ("branch", "status")
+    inlines = [StockCountLineInline]

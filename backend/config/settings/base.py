@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     "apps.recipes",
     "apps.orders",
     "apps.payments",
+    "apps.waste",
 ]
 
 MIDDLEWARE = [

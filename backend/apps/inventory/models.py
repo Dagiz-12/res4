@@ -142,3 +142,65 @@ class StockMovement(PublicIDModel, AppendOnlyModel):
 
     def __str__(self):
         return f"{self.movement_type} {self.quantity_delta} {self.ingredient_id}"
+
+
+class CountStatus(models.TextChoices):
+    OPEN = "open", "Open"
+    POSTED = "posted", "Posted"
+    CANCELLED = "cancelled", "Cancelled"
+
+
+class StockCount(BaseModel):
+    branch = models.ForeignKey(
+        "tenancy.Branch", on_delete=models.PROTECT, related_name="stock_counts"
+    )
+    status = models.CharField(
+        max_length=10, choices=CountStatus.choices, default=CountStatus.OPEN)
+    notes = models.CharField(max_length=255, blank=True)
+    started_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    posted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    posted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            # At most one open count per branch. Two people counting "the same
+            # shelf" into two sessions is how counts get posted twice.
+            models.UniqueConstraint(
+                fields=["branch"], condition=Q(status="open"), name="one_open_count_per_branch"
+            ),
+        ]
+
+
+class StockCountLine(TimeStampedModel):
+    count = models.ForeignKey(
+        StockCount, on_delete=models.PROTECT, related_name="lines")
+    ingredient = models.ForeignKey(
+        Ingredient, on_delete=models.PROTECT, related_name="count_lines")
+    counted_quantity = QuantityField()
+    # What the system believed at the moment this line was entered. Hidden from counters.
+    expected_quantity = QuantityField()
+    counted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    counted_at = models.DateTimeField()
+    times_counted = models.PositiveSmallIntegerField(default=1)
+    # The correction posted for this line; empty if the count matched exactly.
+    movement = models.OneToOneField(
+        StockMovement, null=True, blank=True, on_delete=models.PROTECT, related_name="count_line"
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["count", "ingredient"], name="uniq_ingredient_per_count"),
+            models.CheckConstraint(condition=Q(
+                counted_quantity__gte=0), name="count_quantity_non_negative"),
+        ]
+
+    @property
+    def variance(self):
+        return self.counted_quantity - self.expected_quantity
