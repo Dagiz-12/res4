@@ -1,6 +1,6 @@
 from django.conf import settings
 from django.db import models
-from django.db.models import Q
+from django.db.models import Q, F
 from django.db.models.functions import Lower
 
 from apps.core.models import AppendOnlyModel, BaseModel, PublicIDModel, TimeStampedModel
@@ -19,6 +19,12 @@ class OrderStatus(models.TextChoices):
     READY = "ready", "Ready"
     SERVED = "served", "Served"
     CANCELLED = "cancelled", "Cancelled"
+
+
+class PaymentStatus(models.TextChoices):
+    UNPAID = "unpaid", "Unpaid"
+    PARTIAL = "partial", "Partially paid"
+    PAID = "paid", "Paid"
 
 
 class Table(BaseModel):
@@ -62,7 +68,7 @@ class Order(BaseModel):
     )
     channel = models.CharField(max_length=10, choices=Channel.choices)
     status = models.CharField(
-        max_length=12, choices=OrderStatus.choices, default=OrderStatus.DRAFT
+        max_length=20, choices=OrderStatus.choices, default=OrderStatus.DRAFT
     )
     number = models.PositiveIntegerField()  # the "#42" printed on kitchen tickets
     business_date = models.DateField()
@@ -80,6 +86,11 @@ class Order(BaseModel):
     subtotal = MoneyField(default=0)
     tax = MoneyField(default=0)
     total = MoneyField(default=0)
+    payment_status = models.CharField(
+        max_length=10, choices=PaymentStatus.choices, default=PaymentStatus.UNPAID
+    )
+    # a cache of the payments ledger, changed only by payments.services
+    amount_paid = MoneyField(default=0)
     sent_at = models.DateTimeField(null=True, blank=True)
     cancelled_reason = models.CharField(max_length=255, blank=True)
 
@@ -101,7 +112,12 @@ class Order(BaseModel):
             models.CheckConstraint(
                 condition=Q(subtotal__gte=0, tax__gte=0, total__gte=0),
                 name="order_amounts_non_negative",
+
             ),
+            models.CheckConstraint(condition=Q(amount_paid__gte=0),
+                                   name="order_paid_non_negative"),
+            models.CheckConstraint(condition=Q(
+                amount_paid__lte=F("total")), name="order_not_overpaid"),
         ]
 
     def __str__(self):
@@ -142,8 +158,8 @@ class OrderEvent(AppendOnlyModel):
     order = models.ForeignKey(
         Order, on_delete=models.PROTECT, related_name="events")
     event_type = models.CharField(max_length=30)
-    from_status = models.CharField(max_length=12, blank=True)
-    to_status = models.CharField(max_length=12, blank=True)
+    from_status = models.CharField(max_length=20, blank=True)
+    to_status = models.CharField(max_length=20, blank=True)
     message = models.CharField(max_length=255, blank=True)
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
@@ -153,3 +169,12 @@ class OrderEvent(AppendOnlyModel):
     class Meta:
         indexes = [models.Index(
             fields=["order", "created_at"], name="orderevent_order_time")]
+
+
+class OrderStatus(models.TextChoices):
+    DRAFT = "draft", "Draft"
+    AWAITING_PAYMENT = "awaiting_payment", "Awaiting payment"
+    IN_KITCHEN = "in_kitchen", "In kitchen"
+    READY = "ready", "Ready"
+    SERVED = "served", "Served"
+    CANCELLED = "cancelled", "Cancelled"

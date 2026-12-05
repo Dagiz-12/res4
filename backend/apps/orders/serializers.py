@@ -3,6 +3,7 @@ from rest_framework import serializers
 from apps.accounts.authz import branches_for
 from apps.catalog.models import MenuItem
 from apps.tenancy.models import Branch
+from apps.core.money import quantize_money
 
 from .models import Order, OrderEvent, OrderLine, Table
 
@@ -49,11 +50,17 @@ class OrderSerializer(serializers.ModelSerializer):
     waiter = serializers.SlugRelatedField(
         slug_field="username", read_only=True)
 
+    balance_due = serializers.SerializerMethodField()
+
+    def get_balance_due(self, obj):
+        # a string, never a float
+        return str(quantize_money(obj.total - obj.amount_paid))
+
     class Meta:
         model = Order
         fields = [
             "public_id", "branch", "table", "table_label", "channel", "status", "number",
-            "business_date", "notes", "subtotal", "tax", "total", "created_by", "waiter",
+            "business_date", "notes", "subtotal", "tax", "total", "payment_status", "amount_paid", "balance_due", "created_by", "waiter",
             "sent_at", "cancelled_reason", "created_at",
         ]
 

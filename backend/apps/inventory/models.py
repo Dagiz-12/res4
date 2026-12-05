@@ -119,9 +119,16 @@ class StockMovement(PublicIDModel, AppendOnlyModel):
         constraints = [
             models.CheckConstraint(
                 condition=(
-                    Q(movement_type__in=[
-                      t.value for t in INCOMING_TYPES], quantity_delta__gt=0)
-                    | Q(movement_type__in=[t.value for t in OUTGOING_TYPES], quantity_delta__lt=0)
+                    Q(
+                        movement_type__in=sorted(
+                            t.value for t in INCOMING_TYPES),
+                        quantity_delta__gt=0,
+                    )
+                    | Q(
+                        movement_type__in=sorted(
+                            t.value for t in OUTGOING_TYPES),
+                        quantity_delta__lt=0,
+                    )
                     | (
                         Q(movement_type__in=[
                             MovementType.ADJUSTMENT.value, MovementType.COUNT_CORRECTION.value,

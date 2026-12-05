@@ -24,6 +24,7 @@ PERMISSIONS = {
     "payment.take": "Take payments and run the cash drawer",
     "void.request": "Request a void or discount",
     "void.approve": "Approve voids and discounts",
+    "payment.view": "View payments and drawer sessions",
     # stock and purchasing
     "stock.receive": "Receive stock and record purchases",
     "waste.record": "Record waste",

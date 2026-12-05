@@ -10,6 +10,7 @@ from apps.orders import services
 from apps.orders.models import OrderStatus, Table
 from apps.recipes.services import create_recipe_version
 from apps.tenancy.models import Organization
+from apps.orders.policy import set_payment_policy
 
 
 @pytest.fixture
@@ -178,6 +179,7 @@ def test_an_item_without_a_recipe_sells_but_is_flagged(main, order, menu):
 
 @pytest.mark.django_db
 def test_selling_with_unknown_costs_still_works_and_is_flagged(bole, menu):
+    set_payment_policy(branch=bole, channel="takeaway", mode="pay_after")
     # Bole has never bought flour or cheese: stock goes negative and cost is unknown.
     order, _ = services.open_order(branch=bole, actor=None, channel="takeaway")
     services.add_line(order=order, menu_item=menu.pizza, quantity=1)

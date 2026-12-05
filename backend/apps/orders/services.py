@@ -11,11 +11,15 @@ from apps.inventory.models import MovementType, StockMovement
 from apps.inventory.services import record_movement
 from apps.recipes.costing import current_recipe, gross_per_portion
 from apps.tenancy.business_day import business_date
+from .policy import PAY_FIRST, payment_mode
 
 from .models import Channel, Order, OrderCounter, OrderEvent, OrderLine, OrderStatus
 
 TRANSITIONS = {
-    OrderStatus.DRAFT: {OrderStatus.IN_KITCHEN, OrderStatus.CANCELLED},
+    OrderStatus.DRAFT: {
+        OrderStatus.AWAITING_PAYMENT, OrderStatus.IN_KITCHEN, OrderStatus.CANCELLED,
+    },
+    OrderStatus.AWAITING_PAYMENT: {OrderStatus.IN_KITCHEN, OrderStatus.CANCELLED},
     OrderStatus.IN_KITCHEN: {OrderStatus.READY, OrderStatus.CANCELLED},
     OrderStatus.READY: {OrderStatus.SERVED},
     OrderStatus.SERVED: set(),
@@ -40,6 +44,10 @@ def _event(order, event_type, actor, *, from_status="", to_status="", message=""
         order=order, event_type=event_type, actor=actor,
         from_status=from_status, to_status=to_status, message=message[:255],
     )
+
+
+lock_order = _lock
+log_event = _event
 
 
 def _move(order, new_status, actor, event_type, message="", extra_fields=()):
@@ -181,9 +189,30 @@ def remove_line(*, order, line, actor=None):
 
 @transaction.atomic
 def send_to_kitchen(*, order, actor=None):
+    """Pay-after orders go straight to the kitchen; pay-first orders wait for payment."""
     order = _lock(order)
     if order.status != OrderStatus.DRAFT:
         raise ValidationError("Only a draft order can be sent to the kitchen.")
+    if not order.lines.exists():
+        raise ValidationError("Add at least one item first.")
+    if payment_mode(order.branch, order.channel) == PAY_FIRST and order.amount_paid < order.total:
+        _move(order, OrderStatus.AWAITING_PAYMENT, actor, "awaiting_payment")
+        return order
+    return _dispatch(order, actor)
+
+
+@transaction.atomic
+def release_paid_order(*, order, actor=None):
+    """Called by payments once a held order is fully paid."""
+    order = _lock(order)
+    if order.status != OrderStatus.AWAITING_PAYMENT:
+        return order
+    if order.amount_paid < order.total:
+        raise ValidationError("The order is not fully paid yet.")
+    return _dispatch(order, actor, "Paid in full")
+
+
+def _dispatch(order, actor, message=""):
     lines = list(order.lines.select_related("menu_item").order_by("id"))
     if not lines:
         raise ValidationError("Add at least one item first.")
@@ -203,9 +232,7 @@ def send_to_kitchen(*, order, actor=None):
             if amount > 0:
                 plan.append((recipe_line.ingredient, line, amount))
 
-    # 2) Execute in a fixed order. Each record_movement locks one stock row until
-    #    this transaction ends; if two orders locked flour and cheese in opposite
-    #    orders they would wait on each other forever. Sorting makes that impossible.
+    # 2) Execute in a fixed order so two orders can never deadlock on stock rows.
     plan.sort(key=lambda step: (step[0].pk, step[1].pk))
     costs = {line.pk: Decimal(0) for line in lines}
     unknown = set()
@@ -229,7 +256,7 @@ def send_to_kitchen(*, order, actor=None):
 
     order.sent_at = timezone.now()
     _move(order, OrderStatus.IN_KITCHEN, actor,
-          "sent", extra_fields=["sent_at"])
+          "sent", message, extra_fields=["sent_at"])
     return order
 
 
@@ -255,9 +282,12 @@ def cancel_order(*, order, reason, actor=None):
         raise ValidationError("A reason is required to cancel an order.")
     if len(reason) > 255:
         raise ValidationError("The reason is limited to 255 characters.")
-    if order.status not in (OrderStatus.DRAFT, OrderStatus.IN_KITCHEN):
+    if order.status not in (OrderStatus.DRAFT, OrderStatus.AWAITING_PAYMENT, OrderStatus.IN_KITCHEN):
         raise ValidationError(
-            "Only draft or in-kitchen orders can be cancelled.")
+            "Only draft, awaiting-payment or in-kitchen orders can be cancelled.")
+    if order.amount_paid > 0:
+        raise ValidationError(
+            "This order has payments. Refund them before cancelling.")
 
     if order.status == OrderStatus.IN_KITCHEN:
         line_refs = [str(ref)

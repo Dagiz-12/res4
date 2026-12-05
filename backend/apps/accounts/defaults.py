@@ -21,7 +21,7 @@ DEFAULT_ROLES = {
             "cost.view", "order.create", "void.approve", "stock.receive",
             "waste.approve", "stock.count", "supplier.manage", "analytics.view",
             "audit.view", "timesheet.approve", "payroll.manage", "payroll.view",
-            "payslip.view_own", "stock.view", "ingredient.manage", "recipe.view", "order.view"
+            "payslip.view_own", "stock.view", "ingredient.manage", "recipe.view", "order.view", "payment.view"
         ],
     },
     "Branch Manager": {
@@ -31,7 +31,7 @@ DEFAULT_ROLES = {
             "payment.take", "void.approve", "stock.receive", "waste.record",
             "waste.approve", "stock.count", "supplier.manage", "analytics.view",
             "audit.view", "timesheet.approve", "payslip.view_own", "stock.view",
-            "recipe.view", "order.view"
+            "recipe.view", "order.view", "payment.view"
         ],
     },
     "Waiter": {
@@ -55,6 +55,6 @@ DEFAULT_ROLES = {
     },
     "Auditor": {
         "description": "Read-only oversight.",
-        "permissions": ["cost.view", "analytics.view", "audit.view", "payroll.view", "stock.view", "recipe.view", "order.view"],
+        "permissions": ["cost.view", "analytics.view", "audit.view", "payroll.view", "stock.view", "recipe.view", "order.view", "payment.view"],
     },
 }

@@ -10,6 +10,7 @@ from apps.inventory.services import receive_stock
 from apps.orders import services
 from apps.recipes.services import create_recipe_version
 from apps.tenancy.models import Branch, Organization
+from apps.orders.policy import set_payment_policy
 
 
 @pytest.mark.django_db(transaction=True)
@@ -38,6 +39,7 @@ def test_orders_that_use_ingredients_in_opposite_order_do_not_deadlock():
                   "ingredient": cheese, "quantity": 50}])
     item_b = item("B", [{"ingredient": cheese, "quantity": 50}, {
                   "ingredient": flour, "quantity": 100}])
+    set_payment_policy(branch=branch, channel="takeaway", mode="pay_after")
 
     workers = 8
     barrier = threading.Barrier(workers)

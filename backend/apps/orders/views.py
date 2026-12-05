@@ -138,8 +138,11 @@ class OrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.Ge
         order = self.get_object()
         # Dropping a draft is routine; cancelling food already sent to the kitchen
         # costs money, so it needs the void-approval right.
-        self._require(request, order, "order.create" if order.status ==
-                      OrderStatus.DRAFT else "void.approve")
+        self._require(
+            request, order,
+            "order.create" if order.status in (
+                OrderStatus.DRAFT, OrderStatus.AWAITING_PAYMENT) else "void.approve",
+        )
         serializer = CancelSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         with domain_errors():
