@@ -8,6 +8,7 @@ from apps.core.money import quantize_cost
 from apps.inventory import services as inventory
 from apps.inventory.units import factor
 from apps.tenancy.business_day import business_date
+from apps.audit import services as audit
 
 from .models import WasteReason, WasteRecord
 
@@ -80,4 +81,12 @@ def review_waste(*, record, actor, note=""):
     record.review_note = note
     record.save(update_fields=["reviewed_by",
                 "reviewed_at", "review_note", "updated_at"])
+    audit.record(
+        action="waste.reviewed", actor=actor, branch=record.branch, obj=record,
+        summary=f"Waste of {record.ingredient.name} reviewed",
+        after={
+            "ingredient": record.ingredient.name, "quantity": record.quantity,
+            "reason": record.reason, "review_note": note,
+        },
+    )
     return record

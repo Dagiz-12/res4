@@ -9,6 +9,7 @@ from apps.core.money import quantize_qty
 from .models import BranchStock, CountStatus, MovementType, StockCount, StockCountLine
 from .services import record_movement
 from .units import factor
+from apps.audit import services as audit
 
 
 @transaction.atomic
@@ -107,6 +108,12 @@ def post_count(*, count, actor):
     count.posted_at = timezone.now()
     count.save(update_fields=["status", "posted_by",
                "posted_at", "updated_at"])
+    audit.record(
+        action="stock_count.posted", actor=actor, branch=count.branch, obj=count,
+        summary=f"Stock count posted ({len(lines)} items counted)",
+        after={"lines": len(lines), "corrections": sum(
+            1 for line in lines if line.movement_id)},
+    )
     return count
 
 
@@ -117,4 +124,8 @@ def cancel_count(*, count, actor=None):
         raise ValidationError("This stock count is no longer open.")
     count.status = CountStatus.CANCELLED
     count.save(update_fields=["status", "updated_at"])
+    audit.record(
+        action="stock_count.cancelled", actor=actor, branch=count.branch, obj=count,
+        summary="Stock count cancelled",
+    )
     return count

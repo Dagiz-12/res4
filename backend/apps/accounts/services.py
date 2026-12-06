@@ -6,22 +6,36 @@ from .models import RoleAssignment
 
 from .defaults import DEFAULT_ROLES
 from .models import Role, RolePermission
+from apps.audit import services as audit
 
 
 @transaction.atomic
-def assign_role(*, user, role, branch=None):
+def assign_role(*, user, role, branch=None, actor=None):
     if user.organization_id != role.organization_id:
         raise ValidationError(
             "User and role belong to different organizations.")
     if branch is not None and branch.organization_id != role.organization_id:
         raise ValidationError("Branch belongs to a different organization.")
-    return RoleAssignment.objects.create(user=user, role=role, branch=branch)
+    assignment = RoleAssignment.objects.create(
+        user=user, role=role, branch=branch)
+    audit.record(
+        action="role.assigned", actor=actor, organization=role.organization, branch=branch,
+        obj=user, summary=f"{role.name} granted to {user.username} ({branch.name if branch else 'all branches'})",
+        after={"role": role.name, "branch": branch.code if branch else None},
+    )
+    return assignment
 
 
 @transaction.atomic
-def revoke_role(assignment):
+def revoke_role(assignment, actor=None):
     assignment.revoked_at = timezone.now()
     assignment.save(update_fields=["revoked_at", "updated_at"])
+    role, branch, user = assignment.role, assignment.branch, assignment.user
+    audit.record(
+        action="role.revoked", actor=actor, organization=role.organization, branch=branch,
+        obj=user, summary=f"{role.name} removed from {user.username}",
+        before={"role": role.name, "branch": branch.code if branch else None},
+    )
     return assignment
 
 

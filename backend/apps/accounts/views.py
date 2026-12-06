@@ -10,6 +10,9 @@ from .throttles import LoginIPThrottle, LoginUsernameThrottle
 from .tokens import TokenError, revoke_refresh_token, rotate_refresh_token, start_session
 from rest_framework.throttling import ScopedRateThrottle
 
+from apps.audit import services as audit
+from .models import User
+
 
 def _client_info(request):
     return request.META.get("HTTP_USER_AGENT", "")[:255], request.META.get("REMOTE_ADDR")
@@ -49,13 +52,31 @@ class LoginView(APIView):
             password=serializer.validated_data["password"],
         )
         if user is None:
+            known = User.objects.filter(
+                username=serializer.validated_data["username"]
+            ).first()
+            audit.record(
+                action="auth.login_failed",
+                organization=known.organization if known else None,
+                obj=known,
+                summary=(
+                    "Failed login for a known account"
+                    if known
+                    else "Failed login for an unknown username"
+                ),
+                # never the typed text
+                after={"known_account": known is not None},
+            )
             return Response(
                 {"detail": "Invalid username or password."},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
+
         user_agent, ip_address = _client_info(request)
         access, refresh = start_session(
             user, user_agent=user_agent, ip_address=ip_address)
+        audit.record(action="auth.login", actor=user, obj=user,
+                     summary=f"{user.username} signed in")
         response = Response(
             {"access": access, "user": UserSerializer(user).data})
         _set_refresh_cookie(response, refresh)

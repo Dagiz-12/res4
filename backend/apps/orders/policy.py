@@ -1,3 +1,4 @@
+from apps.audit import services as audit
 from django.core.exceptions import ValidationError
 
 PAY_FIRST = "pay_first"
@@ -13,12 +14,19 @@ def payment_mode(branch, channel):
     return mode if mode in MODES else DEFAULTS[channel]
 
 
-def set_payment_policy(*, branch, channel, mode):
+def set_payment_policy(*, branch, channel, mode, actor=None):
     if channel not in DEFAULTS:
         raise ValidationError(f"Unknown channel: {channel!r}.")
     if mode not in MODES:
         raise ValidationError(f"Unknown payment mode: {mode!r}.")
+    previous = payment_mode(branch, channel)
     policy = dict((branch.settings or {}).get("payment_policy", {}))
     policy[channel] = mode
     branch.settings = {**(branch.settings or {}), "payment_policy": policy}
     branch.save(update_fields=["settings", "updated_at"])
+    if previous != mode:
+        audit.record(
+            action="payment_policy.changed", actor=actor, branch=branch, obj=branch,
+            summary=f"{channel} orders: {previous} to {mode}",
+            before={channel: previous}, after={channel: mode},
+        )

@@ -9,6 +9,8 @@ from django.utils import timezone
 
 from .models import RefreshToken
 
+from apps.audit import services as audit
+
 ALGORITHM = "HS256"
 
 
@@ -95,11 +97,14 @@ def _rotate(raw, user_agent, ip_address):
         return None
 
     if token.used_at is not None:
-        # An already-rotated token came back: assume it was stolen and
-        # end the whole login session, including the newest token.
         RefreshToken.objects.filter(
             family=token.family, revoked_at__isnull=True
         ).update(revoked_at=now, updated_at=now)
+        audit.record(
+            action="auth.refresh_reuse_detected", actor=token.user,
+            summary="A rotated refresh token was presented again; the whole session was revoked.",
+            after={"family": str(token.family)},
+        )
         return None
 
     if not token.user.is_active:

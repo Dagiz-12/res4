@@ -6,6 +6,13 @@ from apps.core.pagination import StandardPagination
 
 from .models import MenuItem
 from .serializers import MenuItemSerializer
+from apps.audit import services as audit
+
+BRANCH_FIELDS = ["name", "code", "address",
+                 "phone", "timezone", "is_active", "settings"]
+
+MENU_FIELDS = ["name", "description",
+               "category", "base_price", "is_active"]
 
 
 class MenuItemViewSet(viewsets.ModelViewSet):
@@ -28,4 +35,19 @@ class MenuItemViewSet(viewsets.ModelViewSet):
         return [requires("menu.edit", org_wide=True)()]
 
     def perform_create(self, serializer):
-        serializer.save(organization=self.request.user.organization)
+        item = serializer.save(organization=self.request.user.organization)
+        audit.record(
+            action="menu_item.created", actor=self.request.user, organization=item.organization,
+            obj=item, summary=f"{item.name} added to the menu",
+            after=audit.snapshot(item, MENU_FIELDS),
+        )
+
+    def perform_update(self, serializer):
+        before = audit.snapshot(serializer.instance, MENU_FIELDS)
+        item = serializer.save()
+        changes = audit.diff(before, audit.snapshot(item, MENU_FIELDS))
+        if changes:
+            audit.record(
+                action="menu_item.updated", actor=self.request.user, organization=item.organization,
+                obj=item, summary=f"{item.name} updated", before=changes[0], after=changes[1],
+            )

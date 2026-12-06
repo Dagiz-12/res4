@@ -3,8 +3,12 @@ from rest_framework.permissions import IsAuthenticated
 
 from apps.accounts.authz import accessible_branches
 from apps.accounts.permissions import requires
+from apps.audit import services as audit
 
 from .serializers import BranchSerializer
+
+BRANCH_FIELDS = ["name", "code", "address",
+                 "phone", "timezone", "is_active", "settings"]
 
 
 class BranchViewSet(viewsets.ModelViewSet):
@@ -24,4 +28,19 @@ class BranchViewSet(viewsets.ModelViewSet):
         return [requires("org.manage", org_wide=True)()]
 
     def perform_create(self, serializer):
-        serializer.save(organization=self.request.user.organization)
+        branch = serializer.save(organization=self.request.user.organization)
+        audit.record(
+            action="branch.created", actor=self.request.user, branch=branch, obj=branch,
+            summary=f"Branch {branch.name} created", after=audit.snapshot(branch, BRANCH_FIELDS),
+        )
+
+    def perform_update(self, serializer):
+        # before save() mutates it
+        before = audit.snapshot(serializer.instance, BRANCH_FIELDS)
+        branch = serializer.save()
+        changes = audit.diff(before, audit.snapshot(branch, BRANCH_FIELDS))
+        if changes:
+            audit.record(
+                action="branch.updated", actor=self.request.user, branch=branch, obj=branch,
+                summary=f"Branch {branch.name} updated", before=changes[0], after=changes[1],
+            )
