@@ -1,12 +1,21 @@
-from rest_framework import viewsets
+from rest_framework import status, viewsets
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from django.shortcuts import get_object_or_404
+
 
 from apps.accounts.permissions import requires
 from apps.core.pagination import StandardPagination
+from apps.core.api import domain_errors
+from . import services
+
 
 from .models import MenuItem
-from .serializers import MenuItemSerializer
+from .serializers import MenuItemSerializer, BranchPriceSerializer
 from apps.audit import services as audit
+
 
 BRANCH_FIELDS = ["name", "code", "address",
                  "phone", "timezone", "is_active", "settings"]
@@ -51,3 +60,31 @@ class MenuItemViewSet(viewsets.ModelViewSet):
                 action="menu_item.updated", actor=self.request.user, organization=item.organization,
                 obj=item, summary=f"{item.name} updated", before=changes[0], after=changes[1],
             )
+
+
+class BranchPriceView(APIView):
+    permission_classes = [requires("menu.edit")]
+
+    def post(self, request, public_id):
+        item = get_object_or_404(
+            MenuItem, public_id=public_id, organization_id=request.user.organization_id
+        )
+        serializer = BranchPriceSerializer(
+            data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        with domain_errors():
+            entry = services.set_branch_price(
+                branch=data["branch"], menu_item=item, price=data["price"],
+                expected_current_price=data["expected_current_price"],
+                reason=data["reason"], actor=request.user,
+            )
+        return Response(
+            {
+                "branch": str(data["branch"].public_id),
+                "menu_item": str(item.public_id),
+                "previous_price": str(data["expected_current_price"]),
+                "price": str(entry.price),
+            },
+            status=status.HTTP_200_OK,
+        )

@@ -120,3 +120,10 @@ def test_review_is_once_only_and_never_by_the_person_who_recorded_it(main, menu,
     # managers cannot approve their own entries either
     with pytest.raises(ValidationError):
         services.review_waste(record=own, actor=manager)
+
+
+@pytest.mark.django_db
+def test_nonsense_review_thresholds_fall_back_to_the_default(main):
+    for raw in ("NaN", "Infinity", "-5", "banana", None):
+        main.settings = {"waste_review_threshold": raw}
+        assert services.review_threshold(main) == Decimal("500")

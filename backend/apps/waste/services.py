@@ -22,9 +22,10 @@ def review_threshold(branch):
     if raw is None:
         return DEFAULT_REVIEW_THRESHOLD
     try:
-        return Decimal(str(raw))
+        value = Decimal(str(raw))
     except InvalidOperation:
         return DEFAULT_REVIEW_THRESHOLD
+    return value if value.is_finite() and value >= 0 else DEFAULT_REVIEW_THRESHOLD
 
 
 @transaction.atomic

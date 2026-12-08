@@ -1,3 +1,5 @@
+from apps.tenancy.models import Branch
+from apps.accounts.authz import branches_for
 from decimal import Decimal
 
 from rest_framework import serializers
@@ -35,3 +37,19 @@ class MenuItemSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 "A menu item with this name already exists.")
         return value
+
+
+class BranchPriceSerializer(serializers.Serializer):
+    branch = serializers.SlugRelatedField(
+        slug_field="public_id", queryset=Branch.objects.none())
+    price = serializers.DecimalField(
+        max_digits=14, decimal_places=2, min_value=Decimal("0"))
+    expected_current_price = serializers.DecimalField(
+        max_digits=14, decimal_places=2, min_value=Decimal("0")
+    )
+    reason = serializers.CharField(max_length=255)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["branch"].queryset = branches_for(
+            self.context["request"].user, "menu.edit")

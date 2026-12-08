@@ -52,7 +52,7 @@ def target_food_cost(branch):
         value = Decimal(str(raw))
     except InvalidOperation:
         return DEFAULT_TARGET_FOOD_COST
-    return value if 0 < value < 1 else DEFAULT_TARGET_FOOD_COST
+    return value if value.is_finite() and 0 < value < 1 else DEFAULT_TARGET_FOOD_COST
 
 
 # ---------- daily sales ----------
