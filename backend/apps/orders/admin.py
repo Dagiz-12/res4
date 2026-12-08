@@ -1,6 +1,7 @@
 from django.contrib import admin
 
 from .models import Order, OrderEvent, OrderLine, Table
+from .models import VoidRequest
 
 
 @admin.register(Table)
@@ -33,6 +34,22 @@ class OrderAdmin(admin.ModelAdmin):
                     "status", "channel", "total")
     list_filter = ("branch", "status", "channel", "business_date")
     inlines = [OrderLineInline, OrderEventInline]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(VoidRequest)
+class VoidRequestAdmin(admin.ModelAdmin):
+    list_display = ("created_at", "order", "line",
+                    "status", "requested_by", "decided_by")
+    list_filter = ("status",)
 
     def has_add_permission(self, request):
         return False

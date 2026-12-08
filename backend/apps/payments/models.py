@@ -100,3 +100,45 @@ class Payment(PublicIDModel, AppendOnlyModel):
 
     def __str__(self):
         return f"{self.method} {self.amount}"
+
+
+class Refund(PublicIDModel, AppendOnlyModel):
+    order = models.ForeignKey(
+        "orders.Order", on_delete=models.PROTECT, related_name="refunds")
+    branch = models.ForeignKey(
+        "tenancy.Branch", on_delete=models.PROTECT, related_name="refunds")
+    business_date = models.DateField()
+    method = models.CharField(max_length=20, choices=PaymentMethod.choices)
+    amount = MoneyField()
+    reason = models.CharField(max_length=255)
+    # the provider's reversal id
+    reference = models.CharField(max_length=64, blank=True)
+    drawer = models.ForeignKey(
+        DrawerSession, null=True, blank=True, on_delete=models.PROTECT, related_name="refunds"
+    )
+    issued_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    client_ref = models.UUIDField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(
+            fields=["branch", "business_date"], name="refund_branch_day")]
+        constraints = [
+            models.CheckConstraint(condition=Q(
+                amount__gt=0), name="refund_amount_positive"),
+            models.CheckConstraint(condition=~Q(
+                reason=""), name="refund_has_reason"),
+            models.CheckConstraint(
+                condition=~Q(method="cash") | Q(drawer__isnull=False), name="refund_cash_has_drawer"
+            ),
+            models.CheckConstraint(
+                condition=Q(method="cash") | ~Q(reference=""), name="refund_electronic_has_reference"
+            ),
+            models.UniqueConstraint(
+                fields=["method", "reference"], condition=~Q(reference=""), name="uniq_refund_reference"
+            ),
+            models.UniqueConstraint(
+                fields=["branch", "client_ref"], name="uniq_refund_client_ref"),
+        ]

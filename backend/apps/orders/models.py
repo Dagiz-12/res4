@@ -5,6 +5,7 @@ from django.db.models.functions import Lower
 
 from apps.core.models import AppendOnlyModel, BaseModel, PublicIDModel, TimeStampedModel
 from apps.core.money import MoneyField, UnitCostField
+from decimal import Decimal
 
 
 class Channel(models.TextChoices):
@@ -91,6 +92,7 @@ class Order(BaseModel):
     )
     # a cache of the payments ledger, changed only by payments.services
     amount_paid = MoneyField(default=0)
+    amount_refunded = MoneyField(default=0)
     sent_at = models.DateTimeField(null=True, blank=True)
     cancelled_reason = models.CharField(max_length=255, blank=True)
 
@@ -114,14 +116,29 @@ class Order(BaseModel):
                 name="order_amounts_non_negative",
 
             ),
-            models.CheckConstraint(condition=Q(amount_paid__gte=0),
-                                   name="order_paid_non_negative"),
             models.CheckConstraint(condition=Q(
-                amount_paid__lte=F("total")), name="order_not_overpaid"),
+                amount_paid__gte=0), name="order_paid_non_negative"),
+            models.CheckConstraint(
+                condition=Q(amount_refunded__gte=0), name="order_refunded_non_negative"
+            ),
+            models.CheckConstraint(
+                condition=Q(amount_refunded__lte=F("amount_paid")), name="order_refund_within_paid"
+            ),
         ]
 
     def __str__(self):
         return f"#{self.number} ({self.branch.code})"
+
+    @property
+    def net_paid(self):
+        return self.amount_paid - self.amount_refunded
+
+    @property
+    def refund_due(self):
+        """What the business owes back: all of it for a cancelled order, else any overpayment."""
+        if self.status == OrderStatus.CANCELLED:
+            return self.net_paid
+        return max(self.net_paid - self.total, Decimal(0))
 
 
 class OrderLine(PublicIDModel, TimeStampedModel):
@@ -140,6 +157,7 @@ class OrderLine(PublicIDModel, TimeStampedModel):
     # value of the stock that left, for the whole line
     cost_total = UnitCostField(default=0)
     cost_known = models.BooleanField(default=False)
+    voided_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [
@@ -150,6 +168,10 @@ class OrderLine(PublicIDModel, TimeStampedModel):
             models.CheckConstraint(condition=Q(
                 cost_total__gte=0), name="orderline_cost_non_negative"),
         ]
+
+    @property
+    def is_voided(self):
+        return self.voided_at is not None
 
 
 class OrderEvent(AppendOnlyModel):
@@ -178,3 +200,63 @@ class OrderStatus(models.TextChoices):
     READY = "ready", "Ready"
     SERVED = "served", "Served"
     CANCELLED = "cancelled", "Cancelled"
+
+
+class PaymentStatus(models.TextChoices):
+    UNPAID = "unpaid", "Unpaid"
+    PARTIAL = "partial", "Partially paid"
+    PAID = "paid", "Paid"
+    REFUNDED = "refunded", "Refunded"
+
+
+class VoidStatus(models.TextChoices):
+    PENDING = "pending", "Pending"
+    APPROVED = "approved", "Approved"
+    REJECTED = "rejected", "Rejected"
+
+
+class VoidDisposition(models.TextChoices):
+    NOT_MADE = "not_made", "Not made yet"
+    MADE = "made", "Already made"
+
+
+class VoidRequest(BaseModel):
+    order = models.ForeignKey(
+        Order, on_delete=models.PROTECT, related_name="void_requests")
+    line = models.ForeignKey(
+        OrderLine, on_delete=models.PROTECT, related_name="void_requests")
+    reason = models.CharField(max_length=255)
+    status = models.CharField(
+        max_length=10, choices=VoidStatus.choices, default=VoidStatus.PENDING)
+    disposition = models.CharField(
+        max_length=10, choices=VoidDisposition.choices, blank=True)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_note = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        constraints = [
+            # One open question per item at a time.
+            models.UniqueConstraint(
+                fields=["line"], condition=Q(status="pending"), name="one_pending_void_per_line"
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(status="pending", decided_by__isnull=True,
+                      decided_at__isnull=True)
+                    | (~Q(status="pending") & Q(decided_by__isnull=False, decided_at__isnull=False))
+                ),
+                name="void_decision_is_complete",
+            ),
+            models.CheckConstraint(
+                condition=~Q(status="approved") | ~Q(disposition=""),
+                name="approved_void_has_disposition",
+            ),
+            models.CheckConstraint(condition=~Q(
+                reason=""), name="void_has_reason"),
+        ]

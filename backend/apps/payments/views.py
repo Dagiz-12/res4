@@ -13,12 +13,15 @@ from apps.core.api import domain_errors, uuid_param
 from apps.core.money import quantize_money
 from apps.core.pagination import LedgerCursorPagination, StandardPagination
 from apps.orders.models import Order
+from apps.orders.serializers import OrderSerializer
+from decimal import Decimal
+
 
 from . import services
-from .models import DrawerSession, Payment, PaymentMethod
+from .models import DrawerSession, Payment, PaymentMethod, Refund
 from .serializers import (
     CloseDrawerSerializer, DrawerSerializer, OpenDrawerSerializer, PaymentSerializer,
-    RecordPaymentSerializer,
+    RecordPaymentSerializer, RefundSerializer, IssueRefundSerializer,
 )
 
 
@@ -111,6 +114,20 @@ class PaymentViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
         return queryset
 
 
+def _order_block(order):
+    return {
+        "public_id": str(order.public_id),
+        "number": order.number,
+        "status": order.status,
+        "payment_status": order.payment_status,
+        "total": str(order.total),
+        "amount_paid": str(order.amount_paid),
+        "amount_refunded": str(order.amount_refunded),
+        "balance_due": str(quantize_money(max(order.total - order.net_paid, Decimal(0)))),
+        "refund_due": str(quantize_money(order.refund_due)),
+    }
+
+
 class OrderPaymentView(APIView):
     permission_classes = [requires("payment.take")]
 
@@ -135,15 +152,52 @@ class OrderPaymentView(APIView):
         return Response(
             {
                 "payment": PaymentSerializer(payment, context={"request": request}).data,
-                "order": {
-                    "public_id": str(order.public_id),
-                    "number": order.number,
-                    "status": order.status,
-                    "payment_status": order.payment_status,
-                    "total": str(order.total),
-                    "amount_paid": str(order.amount_paid),
-                    "balance_due": str(quantize_money(order.total - order.amount_paid)),
-                },
+                "order": _order_block(order)
             },
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
+
+
+class OrderRefundView(APIView):
+    permission_classes = [requires("void.approve")]
+
+    def post(self, request, public_id):
+        order = django_get_object_or_404(
+            Order.objects.select_related("branch__organization"),
+            public_id=public_id, branch__in=branches_for(
+                request.user, "void.approve"),
+        )
+        serializer = IssueRefundSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        with domain_errors():
+            refund, created = services.issue_refund(
+                order=order, method=data["method"], amount=data["amount"], reason=data["reason"],
+                actor=request.user, reference=data["reference"], client_ref=data.get(
+                    "client_ref"),
+            )
+        order = Order.objects.get(pk=order.pk)
+        return Response(
+            {"refund": RefundSerializer(
+                refund).data, "order": _order_block(order)},
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+
+class RefundViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+    serializer_class = RefundSerializer
+    permission_classes = [requires("payment.view")]
+    pagination_class = LedgerCursorPagination
+
+    def get_queryset(self):
+        queryset = scoped(
+            Refund.objects.select_related("order", "branch", "issued_by"),
+            self.request.user, "payment.view",
+        )
+        branch = uuid_param(self.request, "branch")
+        if branch:
+            queryset = queryset.filter(branch__public_id=branch)
+        order = uuid_param(self.request, "order")
+        if order:
+            queryset = queryset.filter(order__public_id=order)
+        return queryset

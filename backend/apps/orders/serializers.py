@@ -4,6 +4,8 @@ from apps.accounts.authz import branches_for
 from apps.catalog.models import MenuItem
 from apps.tenancy.models import Branch
 from apps.core.money import quantize_money
+from .models import VoidRequest, VoidDisposition, VoidStatus
+from decimal import Decimal
 
 from .models import Order, OrderEvent, OrderLine, Table
 
@@ -20,13 +22,34 @@ class TableSerializer(serializers.ModelSerializer):
 class OrderLineSerializer(serializers.ModelSerializer):
     menu_item = serializers.SlugRelatedField(
         slug_field="public_id", read_only=True)
+    is_voided = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = OrderLine
-        fields = ["public_id", "menu_item", "item_name",
-                  "quantity", "unit_price", "notes"]
-        # Cost fields are deliberately absent: waiters and chefs must not see what
-        # a dish costs. Costs reach managers through the analytics endpoints later.
+        fields = ["public_id", "menu_item", "item_name", "quantity",
+                  "unit_price", "notes", "is_voided", "voided_at"]
+
+
+class VoidRequestSerializer(serializers.ModelSerializer):
+    order = serializers.SlugRelatedField(
+        slug_field="public_id", read_only=True)
+    order_number = serializers.IntegerField(
+        source="order.number", read_only=True)
+    line = serializers.SlugRelatedField(slug_field="public_id", read_only=True)
+    item_name = serializers.CharField(source="line.item_name", read_only=True)
+    quantity = serializers.IntegerField(source="line.quantity", read_only=True)
+    requested_by = serializers.SlugRelatedField(
+        slug_field="username", read_only=True)
+    decided_by = serializers.SlugRelatedField(
+        slug_field="username", read_only=True)
+
+    class Meta:
+        model = VoidRequest
+        fields = [
+            "public_id", "order", "order_number", "line", "item_name", "quantity", "reason",
+            "status", "disposition", "requested_by", "decided_by", "decided_at",
+            "decision_note", "created_at",
+        ]
 
 
 class OrderEventSerializer(serializers.ModelSerializer):
@@ -49,28 +72,33 @@ class OrderSerializer(serializers.ModelSerializer):
         slug_field="username", read_only=True)
     waiter = serializers.SlugRelatedField(
         slug_field="username", read_only=True)
-
     balance_due = serializers.SerializerMethodField()
-
-    def get_balance_due(self, obj):
-        # a string, never a float
-        return str(quantize_money(obj.total - obj.amount_paid))
+    refund_due = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
         fields = [
             "public_id", "branch", "table", "table_label", "channel", "status", "number",
-            "business_date", "notes", "subtotal", "tax", "total", "payment_status", "amount_paid", "balance_due", "created_by", "waiter",
-            "sent_at", "cancelled_reason", "created_at",
+            "business_date", "notes", "subtotal", "tax", "total", "payment_status",
+            "amount_paid", "amount_refunded", "balance_due", "refund_due", "created_by",
+            "waiter", "sent_at", "cancelled_reason", "created_at",
         ]
+
+    def get_balance_due(self, obj):
+        return str(quantize_money(max(obj.total - obj.net_paid, Decimal(0))))
+
+    def get_refund_due(self, obj):
+        return str(quantize_money(obj.refund_due))
 
 
 class OrderDetailSerializer(OrderSerializer):
     lines = OrderLineSerializer(many=True, read_only=True)
     events = OrderEventSerializer(many=True, read_only=True)
+    void_requests = VoidRequestSerializer(many=True, read_only=True)
 
     class Meta(OrderSerializer.Meta):
-        fields = OrderSerializer.Meta.fields + ["lines", "events"]
+        fields = OrderSerializer.Meta.fields + \
+            ["lines", "events", "void_requests"]
 
 
 class OpenOrderSerializer(serializers.Serializer):
@@ -109,3 +137,19 @@ class AddLineSerializer(serializers.Serializer):
 
 class CancelSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=255)
+
+
+class RequestVoidSerializer(serializers.Serializer):
+    line = serializers.UUIDField()
+    reason = serializers.CharField(max_length=255)
+
+
+class DecideVoidSerializer(serializers.Serializer):
+    disposition = serializers.ChoiceField(choices=VoidDisposition.values)
+    note = serializers.CharField(
+        max_length=255, required=False, allow_blank=True, default="")
+
+
+class RejectVoidSerializer(serializers.Serializer):
+    note = serializers.CharField(
+        max_length=255, required=False, allow_blank=True, default="")

@@ -52,6 +52,7 @@ INSTALLED_APPS = [
     "apps.payments",
     "apps.waste",
     "apps.audit",
+    "apps.analytics",
 ]
 
 MIDDLEWARE = [

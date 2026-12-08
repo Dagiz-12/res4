@@ -5,6 +5,9 @@ from rest_framework import serializers
 from apps.accounts.authz import branch_ids_for, branches_for
 from apps.core.money import quantize_money
 from apps.tenancy.models import Branch
+from decimal import Decimal
+from .models import DrawerSession, Payment, PaymentMethod, Refund
+
 
 from .models import DrawerSession, Payment, PaymentMethod
 
@@ -94,6 +97,34 @@ class RecordPaymentSerializer(serializers.Serializer):
     tendered = serializers.DecimalField(
         max_digits=14, decimal_places=2, min_value=Decimal("0.01"), required=False
     )
+    reference = serializers.CharField(
+        max_length=64, required=False, allow_blank=True, default="")
+    client_ref = serializers.UUIDField(required=False)
+
+
+class RefundSerializer(serializers.ModelSerializer):
+    order = serializers.SlugRelatedField(
+        slug_field="public_id", read_only=True)
+    order_number = serializers.IntegerField(
+        source="order.number", read_only=True)
+    branch = serializers.SlugRelatedField(
+        slug_field="public_id", read_only=True)
+    issued_by = serializers.SlugRelatedField(
+        slug_field="username", read_only=True)
+
+    class Meta:
+        model = Refund
+        fields = [
+            "public_id", "order", "order_number", "branch", "business_date", "method",
+            "amount", "reason", "reference", "issued_by", "created_at",
+        ]
+
+
+class IssueRefundSerializer(serializers.Serializer):
+    method = serializers.ChoiceField(choices=PaymentMethod.values)
+    amount = serializers.DecimalField(
+        max_digits=14, decimal_places=2, min_value=Decimal("0.01"))
+    reason = serializers.CharField(max_length=255)
     reference = serializers.CharField(
         max_length=64, required=False, allow_blank=True, default="")
     client_ref = serializers.UUIDField(required=False)

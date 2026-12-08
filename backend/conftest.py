@@ -92,3 +92,15 @@ def table(main):
     from apps.orders.models import Table
 
     return Table.objects.create(branch=main, label="T1")
+
+
+@pytest.fixture
+def kitchen_order(main, table, menu):
+    """Two one-pizza lines already in the kitchen (pay-after): total 200.00."""
+    from apps.orders import services
+
+    order, _ = services.open_order(
+        branch=main, actor=None, channel="waiter", table=table)
+    services.add_line(order=order, menu_item=menu.pizza, quantity=1)
+    services.add_line(order=order, menu_item=menu.pizza, quantity=1)
+    return services.send_to_kitchen(order=order)

@@ -251,3 +251,19 @@ def test_tables_are_scoped_to_your_branches(api_client, waiter, main, bole, tabl
     labels = [t["label"]
               for t in api_client.get("/api/v1/tables/").json()["results"]]
     assert labels == ["T1"]
+
+
+@pytest.mark.django_db
+def test_lines_keep_the_order_they_were_added_even_after_one_is_updated(
+    api_client, waiter, main, table, menu
+):
+    order = new_order(main, table)
+    for note in ("first", "second", "third"):
+        services.add_line(order=order, menu_item=menu.pizza,
+                          quantity=1, notes=note)
+    # An UPDATE writes a new row version, which Postgres may store after the others.
+    order.lines.filter(notes="first").update(notes="first (edited)")
+    api_client.force_authenticate(user=waiter)
+    lines = api_client.get(url(order)).json()["lines"]
+    assert [line["notes"] for line in lines] == [
+        "first (edited)", "second", "third"]

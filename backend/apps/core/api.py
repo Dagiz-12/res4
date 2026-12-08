@@ -1,3 +1,4 @@
+from decimal import Decimal
 import uuid
 from contextlib import contextmanager
 
@@ -23,3 +24,15 @@ def uuid_param(request, name):
         return uuid.UUID(value)
     except ValueError:
         raise serializers.ValidationError({name: "Must be a valid UUID."})
+
+
+def plain(value):
+    """Make a report JSON-safe. DRF encodes a bare Decimal as a float, which must
+    never happen to money, so Decimals (and UUIDs) become strings here."""
+    if isinstance(value, (Decimal, uuid.UUID)):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [plain(item) for item in value]
+    return value

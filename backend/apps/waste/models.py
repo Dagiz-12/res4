@@ -15,6 +15,7 @@ class WasteReason(models.TextChoices):
     OVERPRODUCTION = "overproduction", "Overproduction"
     STAFF_MEAL = "staff_meal", "Staff meal"
     OTHER = "other", "Other (describe it)"
+    VOIDED_DISH = "voided_dish", "Voided dish (already made)"
 
 
 class WasteRecord(BaseModel):

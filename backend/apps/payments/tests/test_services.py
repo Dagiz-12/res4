@@ -158,12 +158,13 @@ def test_drafts_and_cancelled_orders_cannot_be_paid(main, table, menu, cashier, 
 
 
 @pytest.mark.django_db
-def test_a_paid_order_cannot_be_cancelled_until_refunds_exist(sent_order, cashier, drawer):
+def test_cancelling_a_paid_order_leaves_a_refund_due(sent_order, cashier, drawer):
     services.record_payment(
         order=sent_order, method="cash", amount="50", actor=cashier)
-    with pytest.raises(ValidationError):
-        orders.cancel_order(order=sent_order, reason="Changed my mind")
-    assert fresh(sent_order).status == OrderStatus.IN_KITCHEN
+    cancelled = orders.cancel_order(order=sent_order, reason="Changed my mind")
+    assert cancelled.status == OrderStatus.CANCELLED
+    assert cancelled.refund_due == Decimal(
+        "50.00")  # owed back, not yet paid back
 
 
 # ---------- pay-first ----------
@@ -269,9 +270,10 @@ def test_the_database_rejects_malformed_money_records(sent_order, main, cashier)
     ):
         with pytest.raises(IntegrityError), transaction.atomic():
             Payment.objects.create(**{**base, **bad})
-    with pytest.raises(IntegrityError), transaction.atomic():  # more paid than the bill
-        Order.objects.filter(pk=sent_order.pk).update(
-            amount_paid=Decimal("999.00"))
+        # refunding more than was paid
+        with pytest.raises(IntegrityError), transaction.atomic():
+            Order.objects.filter(pk=sent_order.pk).update(
+                amount_refunded=Decimal("999.00"))
 
 
 @pytest.mark.django_db

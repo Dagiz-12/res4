@@ -13,6 +13,15 @@ from apps.recipes.costing import current_recipe, gross_per_portion
 from apps.tenancy.business_day import business_date
 from .policy import PAY_FIRST, payment_mode
 
+from apps.audit import services as audit
+from apps.waste import services as waste_services
+from apps.waste.models import WasteReason
+
+from .models import (
+    Channel, Order, OrderCounter, OrderEvent, OrderLine, OrderStatus, PaymentStatus,
+    VoidDisposition, VoidRequest, VoidStatus,
+)
+
 from .models import Channel, Order, OrderCounter, OrderEvent, OrderLine, OrderStatus
 
 TRANSITIONS = {
@@ -73,9 +82,10 @@ def _next_number(branch, day):
 
 
 def _recalculate(order):
-    gross = sum(
-        (l.unit_price * l.quantity for l in order.lines.all()), Decimal(0))
+    live = order.lines.filter(voided_at__isnull=True)
+    gross = sum((line.unit_price * line.quantity for line in live), Decimal(0))
     rate = order.tax_rate
+    # ... the rest of the function is unchanged
     if order.prices_include_tax:
         total = quantize_money(gross)
         tax = quantize_money(total * rate / (1 + rate))
@@ -92,6 +102,19 @@ def _require_draft(order):
     if order.status != OrderStatus.DRAFT:
         raise ValidationError(
             "Items can only be changed while the order is a draft.")
+
+
+def sync_payment_status(order):
+    """Recompute payment_status from the money fields. The caller saves it."""
+    net = order.amount_paid - order.amount_refunded
+    if order.amount_paid > 0 and order.amount_refunded >= order.amount_paid:
+        order.payment_status = PaymentStatus.REFUNDED
+    elif order.total > 0 and net >= order.total:
+        order.payment_status = PaymentStatus.PAID
+    elif net > 0:
+        order.payment_status = PaymentStatus.PARTIAL
+    else:
+        order.payment_status = PaymentStatus.UNPAID
 
 
 # ---------- creating and editing ----------
@@ -285,13 +308,13 @@ def cancel_order(*, order, reason, actor=None):
     if order.status not in (OrderStatus.DRAFT, OrderStatus.AWAITING_PAYMENT, OrderStatus.IN_KITCHEN):
         raise ValidationError(
             "Only draft, awaiting-payment or in-kitchen orders can be cancelled.")
-    if order.amount_paid > 0:
-        raise ValidationError(
-            "This order has payments. Refund them before cancelling.")
 
     if order.status == OrderStatus.IN_KITCHEN:
-        line_refs = [str(ref)
-                     for ref in order.lines.values_list("public_id", flat=True)]
+        # Voided items were already put back (or written off) when they were voided.
+        line_refs = [
+            str(ref)
+            for ref in order.lines.filter(voided_at__isnull=True).values_list("public_id", flat=True)
+        ]
         consumed = list(
             StockMovement.objects.filter(
                 reference_type="order_line", reference_id__in=line_refs,
@@ -310,4 +333,163 @@ def cancel_order(*, order, reason, actor=None):
     order.cancelled_reason = reason
     _move(order, OrderStatus.CANCELLED, actor, "cancelled",
           reason, extra_fields=["cancelled_reason"])
+    audit.record(
+        action="order.cancelled", actor=actor, branch=order.branch, obj=order,
+        summary=f"Order #{order.number} cancelled",
+        after={"reason": reason, "paid": order.amount_paid,
+               "refund_due": order.refund_due},
+    )
     return order
+
+
+VOIDABLE = {OrderStatus.IN_KITCHEN, OrderStatus.READY, OrderStatus.SERVED}
+
+
+def _live_line(order, line):
+    found = order.lines.filter(pk=line.pk).first()
+    if found is None:
+        raise ValidationError("That item belongs to a different order.")
+    if found.voided_at is not None:
+        raise ValidationError("That item has already been voided.")
+    return found
+
+
+@transaction.atomic
+def request_void(*, order, line, reason, actor):
+    if actor is None:
+        raise ValidationError("A void request must come from a person.")
+    order = _lock(order)
+    reason = reason.strip()
+    if not reason:
+        raise ValidationError("A reason is required.")
+    if len(reason) > 255:
+        raise ValidationError("The reason is limited to 255 characters.")
+    if order.status not in VOIDABLE:
+        raise ValidationError(
+            "Only items already sent to the kitchen can be voided. Remove items from a draft order instead."
+        )
+    line = _live_line(order, line)
+    message = "A void request for this item is already waiting for approval."
+    if line.void_requests.filter(status=VoidStatus.PENDING).exists():
+        raise ValidationError(message)
+    try:
+        with transaction.atomic():
+            void_request = VoidRequest.objects.create(
+                order=order, line=line, reason=reason, requested_by=actor
+            )
+    except IntegrityError:
+        raise ValidationError(message)
+    _event(order, "void_requested", actor,
+           message=f"{line.quantity} x {line.item_name}: {reason}")
+    audit.record(
+        action="void.requested", actor=actor, branch=order.branch, obj=order,
+        summary=f"Void requested: {line.quantity} x {line.item_name} on order #{order.number}",
+        after={"reason": reason},
+    )
+    return void_request
+
+
+@transaction.atomic
+def approve_void(*, request, disposition, actor, note=""):
+    if actor is None:
+        raise ValidationError("A decision must be made by a person.")
+    try:
+        disposition = VoidDisposition(disposition)
+    except ValueError:
+        raise ValidationError("Say whether the item was already made.")
+    order = _lock(request.order)
+    request = (
+        VoidRequest.objects.select_for_update(of=("self",))
+        .select_related("requested_by")
+        .get(pk=request.pk)
+    )
+    if request.status != VoidStatus.PENDING:
+        raise ValidationError("This void request has already been decided.")
+    if order.status not in VOIDABLE:
+        raise ValidationError("This order can no longer have items voided.")
+    line = _live_line(order, request.line)
+    if not order.lines.filter(voided_at__isnull=True).exclude(pk=line.pk).exists():
+        raise ValidationError(
+            "This is the last item on the order. Cancel the order instead.")
+    note = note.strip()
+    if len(note) > 255:
+        raise ValidationError("The note is limited to 255 characters.")
+
+    # Whatever this item took out of stock comes back. If the food was already
+    # made, the same ingredients then leave again as waste, so the loss is on record.
+    consumed = list(
+        StockMovement.objects.filter(
+            reference_type="order_line", reference_id=str(line.public_id),
+            movement_type=MovementType.SALE_CONSUMPTION,
+        ).select_related("ingredient").order_by("ingredient_id", "id")
+    )
+    for movement in consumed:
+        quantity = -movement.quantity_delta
+        record_movement(
+            branch=order.branch, ingredient=movement.ingredient,
+            movement_type=MovementType.SALE_REVERSAL, quantity_delta=quantity,
+            reason=f"Order #{order.number}: item voided",
+            reference_type="order_line", reference_id=line.public_id, actor=actor,
+        )
+        if disposition == VoidDisposition.MADE:
+            waste_services.record_waste(
+                branch=order.branch, ingredient=movement.ingredient, quantity=quantity,
+                reason=WasteReason.VOIDED_DISH, note=f"Order #{order.number}: {line.item_name}",
+                actor=actor,
+            )
+
+    line.voided_at = timezone.now()
+    line.save(update_fields=["voided_at", "updated_at"])
+    _recalculate(order)
+    sync_payment_status(order)
+    order.save(update_fields=["payment_status", "updated_at"])
+
+    request.status = VoidStatus.APPROVED
+    request.disposition = disposition
+    request.decided_by = actor
+    request.decided_at = timezone.now()
+    request.decision_note = note
+    request.save(
+        update_fields=["status", "disposition", "decided_by",
+                       "decided_at", "decision_note", "updated_at"]
+    )
+    _event(order, "void_approved", actor,
+           message=f"{line.quantity} x {line.item_name} ({disposition.label.lower()})")
+    audit.record(
+        action="void.approved", actor=actor, branch=order.branch, obj=order,
+        summary=f"Void approved: {line.quantity} x {line.item_name} on order #{order.number}",
+        after={
+            "item": line.item_name, "quantity": line.quantity, "disposition": disposition.value,
+            "reason": request.reason, "requested_by": request.requested_by.username,
+            "self_approved": request.requested_by_id == actor.pk, "new_total": order.total,
+        },
+    )
+    return request
+
+
+@transaction.atomic
+def reject_void(*, request, actor, note=""):
+    if actor is None:
+        raise ValidationError("A decision must be made by a person.")
+    order = _lock(request.order)
+    request = VoidRequest.objects.select_for_update(
+        of=("self",)).select_related("line").get(pk=request.pk)
+    if request.status != VoidStatus.PENDING:
+        raise ValidationError("This void request has already been decided.")
+    note = note.strip()
+    if len(note) > 255:
+        raise ValidationError("The note is limited to 255 characters.")
+    request.status = VoidStatus.REJECTED
+    request.decided_by = actor
+    request.decided_at = timezone.now()
+    request.decision_note = note
+    request.save(update_fields=["status", "decided_by",
+                 "decided_at", "decision_note", "updated_at"])
+    _event(order, "void_rejected", actor,
+           message=f"{request.line.item_name}: {note}")
+    audit.record(
+        action="void.rejected", actor=actor, branch=order.branch, obj=order,
+        summary=f"Void rejected: {request.line.item_name} on order #{order.number}",
+        after={"note": note},
+    )
+    return request
