@@ -21,7 +21,8 @@ DEFAULT_ROLES = {
             "cost.view", "order.create", "void.approve", "stock.receive",
             "waste.approve", "stock.count", "supplier.manage", "analytics.view",
             "audit.view", "timesheet.approve", "payroll.manage", "payroll.view",
-            "payslip.view_own", "stock.view", "ingredient.manage", "recipe.view", "order.view", "payment.view"
+            "payslip.view_own", "stock.view", "ingredient.manage", "recipe.view", "order.view", "payment.view",
+            "supplier.view", "purchase.draft", "time.clock", "time.view", "time.manage"
         ],
     },
     "Branch Manager": {
@@ -31,16 +32,19 @@ DEFAULT_ROLES = {
             "payment.take", "void.approve", "stock.receive", "waste.record",
             "waste.approve", "stock.count", "supplier.manage", "analytics.view",
             "audit.view", "timesheet.approve", "payslip.view_own", "stock.view",
-            "recipe.view", "order.view", "payment.view"
+            "recipe.view", "order.view", "payment.view", "supplier.view", "purchase.draft",
+            "time.clock", "time.view", "time.manage"
         ],
     },
     "Waiter": {
         "description": "Takes and serves orders.",
-        "permissions": ["order.create", "void.request", "waste.record", "payslip.view_own", "order.view"],
+        "permissions": ["order.create", "void.request", "waste.record", "payslip.view_own", "order.view",
+                        "time.clock",],
     },
     "Chef": {
         "description": "Works the kitchen display. Cannot change recipes.",
-        "permissions": ["kitchen.update", "waste.record", "payslip.view_own", "stock.view", "order.view", "recipe.view"],
+        "permissions": ["kitchen.update", "waste.record", "payslip.view_own", "stock.view", "order.view",
+                        "time.clock", "recipe.view"],
     },
     "Cashier": {
         "description": "Takes payments and runs the cash drawer.",
@@ -50,11 +54,12 @@ DEFAULT_ROLES = {
         "description": "Receives deliveries, counts stock, drafts purchase orders.",
         "permissions": [
             "stock.receive", "waste.record", "stock.count", "purchase.draft",
-            "payslip.view_own", "stock.view"
+            "payslip.view_own", "stock.view", "supplier.view"
         ],
     },
     "Auditor": {
         "description": "Read-only oversight.",
-        "permissions": ["cost.view", "analytics.view", "audit.view", "payroll.view", "stock.view", "recipe.view", "order.view", "payment.view"],
+        "permissions": ["cost.view", "analytics.view", "audit.view", "payroll.view", "stock.view", "recipe.view",
+                        "order.view", "payment.view", "supplier.view", "time.view"],
     },
 }

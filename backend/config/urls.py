@@ -29,4 +29,7 @@ urlpatterns = [
     path("api/v1/", include("apps.waste.urls")),
     path("api/v1/", include("apps.audit.urls")),
     path("api/v1/", include("apps.analytics.urls")),
+    path("api/v1/", include("apps.procurement.urls")),
+    path("api/v1/", include("apps.staff.urls")),
+    path("api/v1/", include("apps.payroll.urls")),
 ]

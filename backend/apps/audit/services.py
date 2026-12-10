@@ -3,8 +3,10 @@ import re
 from .context import get_context
 from .models import AuditEntry
 
-SENSITIVE_WORDS = {"pin", "password", "passwd",
-                   "secret", "token", "authorization", "apikey"}
+SENSITIVE_WORDS = {
+    "pin", "password", "passwd", "secret", "token", "authorization", "apikey",
+    "salary", "wage", "wages",
+}
 
 
 def _is_sensitive(key):

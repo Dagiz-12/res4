@@ -5,11 +5,8 @@ from rest_framework import serializers
 from apps.accounts.authz import branch_ids_for, branches_for
 from apps.core.money import quantize_money
 from apps.tenancy.models import Branch
-from decimal import Decimal
+
 from .models import DrawerSession, Payment, PaymentMethod, Refund
-
-
-from .models import DrawerSession, Payment, PaymentMethod
 
 
 class PaymentSerializer(serializers.ModelSerializer):

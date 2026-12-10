@@ -53,6 +53,9 @@ INSTALLED_APPS = [
     "apps.waste",
     "apps.audit",
     "apps.analytics",
+    "apps.procurement",
+    "apps.staff",
+    "apps.payroll",
 ]
 
 MIDDLEWARE = [

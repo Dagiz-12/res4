@@ -8,7 +8,7 @@ from apps.tenancy.models import Branch
 
 from .models import BranchStock, Ingredient, StockMovement, StockCount, StockCountLine
 from .units import UNITS
-from apps.core.money import quantize_money, quantize_qty
+from apps.core.money import quantize_qty
 
 
 class CostHidingMixin:

@@ -22,7 +22,6 @@ from .models import (
     VoidDisposition, VoidRequest, VoidStatus,
 )
 
-from .models import Channel, Order, OrderCounter, OrderEvent, OrderLine, OrderStatus
 
 TRANSITIONS = {
     OrderStatus.DRAFT: {

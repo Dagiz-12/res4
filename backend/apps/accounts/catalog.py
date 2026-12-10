@@ -34,6 +34,7 @@ PERMISSIONS = {
     "purchase.draft": "Draft purchase orders",
     "ingredient.manage": "Create and edit ingredient definitions",
     "stock.view": "View stock levels and the stock ledger",
+    "supplier.view": "View suppliers and their price lists",
     # intelligence and oversight
     "analytics.view": "View analytics dashboards",
     "audit.view": "View the audit log",
@@ -42,4 +43,8 @@ PERMISSIONS = {
     "payroll.manage": "Set pay rates and run payroll",
     "payroll.view": "View pay rates and payroll detail",
     "payslip.view_own": "View own hours and payslips",
+    "time.clock": "Clock in and out",
+    "time.view": "View staff hours",
+    "time.manage": "Correct staff hours",
+    "payroll.approve": "Approve a payroll run"
 }
